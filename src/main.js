@@ -1,118 +1,152 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/loaders/GLTFLoader.js';
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9bbbd2);
-scene.fog = new THREE.Fog(0x9bbbd2, 65, 230);
+document.body.style.margin = '0';
+document.body.style.overflow = 'hidden';
+document.body.style.background = '#9db7cc';
 
-const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 500);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9db7cc);
+scene.fog = new THREE.Fog(0x9db7cc, 90, 250);
+
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 500);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
-document.body.style.margin = '0';
-document.body.style.overflow = 'hidden';
+renderer.toneMappingExposure = 1;
 document.body.appendChild(renderer.domElement);
 
 const loader = new GLTFLoader();
 
-scene.add(new THREE.HemisphereLight(0xffffff, 0x64715d, 2));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x52624b, 2.2));
 
-const sun = new THREE.DirectionalLight(0xffffff, 3);
-sun.position.set(-30, 50, 20);
+const sun = new THREE.DirectionalLight(0xffffff, 2.5);
+sun.position.set(-35, 55, 25);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 scene.add(sun);
 
-// Ground
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(500, 500),
-  new THREE.MeshStandardMaterial({ color: 0x637a58 })
-);
-ground.rotation.x = -Math.PI / 2;
-ground.position.y = -0.05;
-ground.receiveShadow = true;
-scene.add(ground);
+// ---------- HUD ----------
+const hud = document.createElement('div');
+hud.style.cssText = `
+position:fixed;top:12px;left:12px;padding:12px 15px;
+color:white;background:#111a24cc;border-radius:12px;
+font:14px Arial;z-index:10;line-height:1.5;
+`;
+hud.innerHTML = '<b>LIFEBOUND</b><br>Build 04 — Asset Integration';
+document.body.appendChild(hud);
 
-// Road and sidewalks
-function box(w, h, d, color, x, y, z) {
-  const mesh = new THREE.Mesh(
+const statusBox = document.createElement('div');
+statusBox.style.cssText = `
+position:fixed;top:92px;left:12px;max-width:80%;
+padding:8px 12px;color:white;background:#111a24cc;
+border-radius:8px;font:12px Arial;z-index:10;
+`;
+document.body.appendChild(statusBox);
+
+const messages = [];
+function status(msg) {
+  messages.unshift(msg);
+  messages.splice(5);
+  statusBox.innerHTML = messages.map(m => '• ' + m).join('<br>');
+}
+
+// ---------- Helpers ----------
+function makeBox(w, h, d, color, x, y, z) {
+  const m = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshStandardMaterial({ color })
+    new THREE.MeshStandardMaterial({ color, roughness: 0.85 })
   );
-  mesh.position.set(x, y, z);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  scene.add(mesh);
-  return mesh;
+  m.position.set(x, y, z);
+  m.receiveShadow = true;
+  m.castShadow = true;
+  scene.add(m);
+  return m;
 }
 
-box(12, 0.08, 250, 0x292d32, 0, 0.02, -70);
-box(2.5, 0.16, 250, 0x858585, -7.2, 0.08, -70);
-box(2.5, 0.16, 250, 0x858585, 7.2, 0.08, -70);
+function makeGround() {
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(400, 400),
+    new THREE.MeshStandardMaterial({ color: 0x687d5b })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.05;
+  ground.receiveShadow = true;
+  scene.add(ground);
 
-for (let z = 10; z > -230; z -= 12) {
-  box(0.16, 0.025, 5.5, 0xe9e9e9, 0, 0.08, z);
+  // Asphalt
+  makeBox(12, 0.08, 260, 0x303238, 0, 0.01, -90);
+
+  // Sidewalks
+  makeBox(2.6, 0.18, 260, 0x969696, -7.3, 0.09, -90);
+  makeBox(2.6, 0.18, 260, 0x969696, 7.3, 0.09, -90);
+
+  // Center lane dashes
+  for (let z = 5; z > -250; z -= 12) {
+    makeBox(0.14, 0.025, 5, 0xe9e7df, 0, 0.07, z);
+  }
 }
+makeGround();
 
-// Buildings
+// ---------- Fallback city ----------
 function fallbackBuilding(x, z, color) {
-  const b = box(10, 16, 10, color, x, 8, z);
-  const material = new THREE.MeshStandardMaterial({
+  const building = makeBox(10, 18, 10, color, x, 9, z);
+  const glass = new THREE.MeshStandardMaterial({
     color: 0x91b6c8,
-    roughness: 0.4
+    roughness: 0.3,
+    metalness: 0.25
   });
 
-  for (let y = 3; y < 15; y += 2.5) {
-    for (let xx = -3.5; xx <= 3.5; xx += 2.2) {
-      const w = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.5), material);
-      w.position.set(x + xx, y, z + 5.05);
-      scene.add(w);
+  for (let y = 3; y < 16; y += 3) {
+    for (let dx = -3; dx <= 3; dx += 2) {
+      const windowMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1.7), glass);
+      windowMesh.position.set(x + dx, y, z + 5.05);
+      scene.add(windowMesh);
     }
   }
-  return b;
+  return building;
 }
 
-fallbackBuilding(-16, -35, 0xb0a89b);
-fallbackBuilding(16, -45, 0x9cabb4);
-fallbackBuilding(-18, -75, 0x9faaa0);
-fallbackBuilding(19, -90, 0xb3a39a);
+fallbackBuilding(-18, -40, 0x989b9e);
+fallbackBuilding(18, -50, 0xb2a99e);
+fallbackBuilding(-18, -80, 0xa5aaa2);
+fallbackBuilding(18, -95, 0x899ca6);
 
-// Player
+// ---------- Player ----------
 const player = new THREE.Group();
 scene.add(player);
 
-const fallbackPlayer = new THREE.Group();
+const fallback = new THREE.Group();
 const body = new THREE.Mesh(
-  new THREE.CapsuleGeometry(0.32, 0.65, 4, 8),
-  new THREE.MeshStandardMaterial({ color: 0x426dbe })
+  new THREE.CapsuleGeometry(0.28, 0.65, 4, 8),
+  new THREE.MeshStandardMaterial({ color: 0x4b77cc })
 );
 body.position.y = 1.05;
-fallbackPlayer.add(body);
+fallback.add(body);
 
 const head = new THREE.Mesh(
-  new THREE.SphereGeometry(0.25, 16, 16),
-  new THREE.MeshStandardMaterial({ color: 0xe0b99d })
+  new THREE.SphereGeometry(0.24, 16, 16),
+  new THREE.MeshStandardMaterial({ color: 0xe1b99c })
 );
-head.position.y = 1.75;
-fallbackPlayer.add(head);
-player.add(fallbackPlayer);
+head.position.y = 1.7;
+fallback.add(head);
+player.add(fallback);
 
-let characterMixer = null;
+let mixer = null;
 let walkAction = null;
 let idleAction = null;
-let characterLoaded = false;
 
+// Center model and resize by its height
 function fitModel(model, targetHeight) {
   const bounds = new THREE.Box3().setFromObject(model);
   const size = bounds.getSize(new THREE.Vector3());
-  if (!size.y) return model;
+  if (size.y < 0.001) return;
 
-  model.scale.setScalar(targetHeight / size.y);
+  model.scale.multiplyScalar(targetHeight / size.y);
 
   const scaledBounds = new THREE.Box3().setFromObject(model);
   const center = scaledBounds.getCenter(new THREE.Vector3());
@@ -120,228 +154,213 @@ function fitModel(model, targetHeight) {
   model.position.x -= center.x;
   model.position.z -= center.z;
   model.position.y -= scaledBounds.min.y;
-  return model;
 }
 
-function loadAsset(path, targetHeight, position, onLoaded) {
+// Load a single model
+function loadModel(path, targetHeight, pos, onSuccess, onFailure) {
+  status('Loading ' + path.split('/').pop());
+
   loader.load(
     path,
     (gltf) => {
       const model = gltf.scene;
       fitModel(model, targetHeight);
-      model.traverse((obj) => {
-        if (obj.isMesh) {
-          obj.castShadow = true;
-          obj.receiveShadow = true;
+
+      model.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
         }
       });
-      model.position.set(position.x, position.y, position.z);
+
+      model.position.set(pos.x, pos.y, pos.z);
       scene.add(model);
-      if (onLoaded) onLoaded(model, gltf);
+
+      if (onSuccess) onSuccess(model, gltf);
+      status('Loaded ' + path.split('/').pop());
     },
     undefined,
-    (err) => {
-      console.error('Asset failed:', path, err);
-      status(`Could not load: ${path.split('/').pop()}`);
+    (error) => {
+      console.error(error);
+      status('Failed: ' + path.split('/').pop());
+      if (onFailure) onFailure(error);
     }
   );
 }
 
-// Load female character as the player
-loadAsset(
+// ---------- Female character ----------
+loadModel(
   './realistic_human_3d_model_ai-generated.glb',
-  1.75,
+  1.7,
   { x: 0, y: 0, z: 0 },
   (model, gltf) => {
-    player.remove(fallbackPlayer);
+    player.remove(fallback);
     model.position.set(0, 0, 0);
     player.add(model);
-    characterLoaded = true;
 
-    if (gltf.animations && gltf.animations.length) {
-      characterMixer = new THREE.AnimationMixer(model);
-
+    if (gltf.animations && gltf.animations.length > 0) {
+      mixer = new THREE.AnimationMixer(model);
       const clips = gltf.animations;
-      const walkClip = clips.find(c => /walk|run/i.test(c.name)) || clips[0];
+
+      const walkClip = clips.find(c => /walk|run/i.test(c.name));
       const idleClip = clips.find(c => /idle|stand/i.test(c.name));
 
-      walkAction = characterMixer.clipAction(walkClip);
-      walkAction.play();
-
-      if (idleClip) {
-        idleAction = characterMixer.clipAction(idleClip);
-        idleAction.play();
+      if (walkClip) {
+        walkAction = mixer.clipAction(walkClip);
+        walkAction.play();
         walkAction.enabled = false;
       }
+
+      if (idleClip) {
+        idleAction = mixer.clipAction(idleClip);
+        idleAction.play();
+      }
     }
-    status('Female character loaded');
-  }
+  },
+  () => status('Fallback player remains active')
 );
 
-// Load city building asset
-loadAsset(
+// ---------- Building ----------
+loadModel(
   './full_gameready_city_buildings_hongkong.glb',
-  30,
-  { x: -22, y: 0, z: -42 }
+  28,
+  { x: -20, y: 0, z: -42 }
 );
 
-// Trees
-for (let z = 0; z > -180; z -= 24) {
-  loadAsset(
-    './realistic_tree_models_for_games.glb',
-    5,
-    { x: -10, y: 0, z: z - 10 }
-  );
-  loadAsset(
-    './realistic_tree_models_for_games.glb',
-    5,
-    { x: 10, y: 0, z: z - 22 }
-  );
-}
+// ---------- Trees: load once, clone ----------
+loader.load(
+  './realistic_tree_models_for_games.glb',
+  (gltf) => {
+    const tree = gltf.scene;
+    fitModel(tree, 5);
 
-// Car
-loadAsset(
+    for (let i = 0; i < 8; i++) {
+      const leftTree = tree.clone(true);
+      leftTree.position.set(-10, 0, -15 - i * 22);
+      scene.add(leftTree);
+
+      const rightTree = tree.clone(true);
+      rightTree.position.set(10, 0, -26 - i * 22);
+      scene.add(rightTree);
+    }
+    status('Trees added');
+  },
+  undefined,
+  () => status('Tree model failed to load')
+);
+
+// ---------- Car ----------
+loadModel(
   './rigged_car_mustang_1965_with_engine_3d_model.glb',
-  2.0,
+  1.7,
   { x: 4.5, y: 0, z: -12 }
 );
 
-// Road asset (may be a tunnel model; loaded for inspection)
-loadAsset(
+// ---------- Road asset ----------
+loadModel(
   './tunnel_road.glb',
   12,
-  { x: 0, y: 0, z: -55 }
+  { x: 0, y: 0, z: -65 }
 );
 
-// Mobile joystick
+// ---------- Touch joystick ----------
 const joystick = document.createElement('div');
 joystick.style.cssText = `
-  position:fixed;left:25px;bottom:35px;width:130px;height:130px;
-  border-radius:50%;background:#ffffff30;border:2px solid #ffffff80;
-  touch-action:none;z-index:10;
+position:fixed;left:24px;bottom:30px;width:120px;height:120px;
+border-radius:50%;background:#ffffff30;border:2px solid #ffffff88;
+touch-action:none;z-index:15;
 `;
 document.body.appendChild(joystick);
 
-const stick = document.createElement('div');
-stick.style.cssText = `
-  position:absolute;left:39px;top:39px;width:50px;height:50px;
-  border-radius:50%;background:#ffffffbb;
+const knob = document.createElement('div');
+knob.style.cssText = `
+position:absolute;left:35px;top:35px;width:50px;height:50px;
+border-radius:50%;background:#ffffffbb;
 `;
-joystick.appendChild(stick);
+joystick.appendChild(knob);
 
-let joystickX = 0;
-let joystickY = 0;
-let joyPointer = null;
+let moveX = 0;
+let moveY = 0;
+let activePointer = null;
 
 joystick.addEventListener('pointerdown', e => {
-  joyPointer = e.pointerId;
+  activePointer = e.pointerId;
   joystick.setPointerCapture(e.pointerId);
-  moveStick(e);
+  handleJoystick(e);
 });
-
 joystick.addEventListener('pointermove', e => {
-  if (e.pointerId === joyPointer) moveStick(e);
+  if (e.pointerId === activePointer) handleJoystick(e);
 });
 
-function moveStick(e) {
-  const rect = joystick.getBoundingClientRect();
-  const cx = rect.left + rect.width / 2;
-  const cy = rect.top + rect.height / 2;
-  let dx = e.clientX - cx;
-  let dy = e.clientY - cy;
-  const max = 40;
-  const len = Math.sqrt(dx * dx + dy * dy);
+function handleJoystick(e) {
+  const r = joystick.getBoundingClientRect();
+  let dx = e.clientX - (r.left + r.width / 2);
+  let dy = e.clientY - (r.top + r.height / 2);
+  const max = 36;
+  const len = Math.hypot(dx, dy);
   if (len > max) {
     dx *= max / len;
     dy *= max / len;
   }
-  joystickX = dx / max;
-  joystickY = dy / max;
-  stick.style.transform = `translate(${dx}px, ${dy}px)`;
+  moveX = dx / max;
+  moveY = dy / max;
+  knob.style.transform = `translate(${dx}px, ${dy}px)`;
 }
-
-function resetStick() {
-  joyPointer = null;
-  joystickX = 0;
-  joystickY = 0;
-  stick.style.transform = 'translate(0px, 0px)';
+function resetJoystick() {
+  activePointer = null;
+  moveX = 0;
+  moveY = 0;
+  knob.style.transform = 'translate(0,0)';
 }
+joystick.addEventListener('pointerup', resetJoystick);
+joystick.addEventListener('pointercancel', resetJoystick);
 
-joystick.addEventListener('pointerup', resetStick);
-joystick.addEventListener('pointercancel', resetStick);
-
-// HUD
-const hud = document.createElement('div');
-hud.style.cssText = `
-  position:fixed;top:14px;left:14px;color:white;font:14px Arial;
-  background:#0008;padding:12px 16px;border-radius:10px;z-index:10;
-`;
-hud.innerHTML = '<b>LIFEBOUND</b><br>Build 04 — Asset Test';
-document.body.appendChild(hud);
-
-const info = document.createElement('div');
-info.style.cssText = `
-  position:fixed;bottom:15px;right:15px;color:white;font:13px Arial;
-  background:#0009;padding:10px;border-radius:8px;z-index:10;
-`;
-document.body.appendChild(info);
-
-function status(msg) {
-  info.innerText = msg;
-}
-
-status('Loading 3D assets...');
-
-// Camera
-camera.position.set(0, 5, 9);
-
-const clock = new THREE.Clock();
+// ---------- Controls & camera ----------
 const keys = {};
-
 window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
 window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
 
-function update() {
-  requestAnimationFrame(update);
-  const dt = Math.min(clock.getDelta(), 0.04);
+camera.position.set(0, 4, 8);
+const clock = new THREE.Clock();
 
-  let x = joystickX;
-  let z = joystickY;
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  let x = moveX;
+  let z = moveY;
+
   if (keys['w'] || keys['arrowup']) z -= 1;
   if (keys['s'] || keys['arrowdown']) z += 1;
   if (keys['a'] || keys['arrowleft']) x -= 1;
   if (keys['d'] || keys['arrowright']) x += 1;
 
-  const moving = Math.abs(x) + Math.abs(z) > 0.12;
+  const moving = Math.hypot(x, z) > 0.15;
+
   if (moving) {
     const direction = new THREE.Vector3(x, 0, z).normalize();
-    player.position.addScaledVector(direction, 5 * dt);
+    player.position.addScaledVector(direction, 4.5 * dt);
     player.rotation.y = Math.atan2(direction.x, direction.z);
-
-    if (walkAction) walkAction.enabled = true;
-    if (idleAction) idleAction.enabled = false;
-  } else {
-    if (walkAction) walkAction.enabled = false;
-    if (idleAction) idleAction.enabled = true;
   }
 
-  if (characterMixer) characterMixer.update(dt);
+  if (mixer) mixer.update(dt);
+  if (walkAction) walkAction.enabled = moving;
+  if (idleAction) idleAction.enabled = !moving;
 
-  const targetCam = new THREE.Vector3(
+  const desiredCamera = new THREE.Vector3(
     player.position.x,
-    player.position.y + 4.2,
-    player.position.z + 8
+    player.position.y + 4,
+    player.position.z + 7
   );
-  camera.position.lerp(targetCam, 0.08);
-  camera.lookAt(player.position.x, player.position.y + 1.2, player.position.z);
+  camera.position.lerp(desiredCamera, 0.08);
+  camera.lookAt(player.position.x, player.position.y + 1.1, player.position.z);
 
   renderer.render(scene, camera);
 }
-
-update();
+animate();
 
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(innerWidth, innerHeight);
 });

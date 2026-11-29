@@ -1,41 +1,343 @@
 
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <meta name="theme-color" content="#e9dfff">
-  <title>LIFEBOUND</title>
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-  <style>
-    * {
-      box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-    }
+// ---------- SETUP ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9cc9e8);
+scene.fog = new THREE.Fog(0x9cc9e8, 100, 350);
 
-    body {
-      margin: 0;
-      overflow: hidden;
-      background: #b9cce0;
-      font-family: Arial, sans-serif;
-    }
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 600);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1;
+document.body.appendChild(renderer.domElement);
 
-    canvas {
-      display: block;
-      width: 100vw;
-      height: 100vh;
-    }
-  </style>
+const hud = document.getElementById('hud');
+const loader = new GLTFLoader();
 
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"
+// ---------- LIGHTS ----------
+scene.add(new THREE.HemisphereLight(0xd9efff, 0x5a4632, 2.2));
+
+const sun = new THREE.DirectionalLight(0xffe8c5, 3);
+sun.position.set(-40, 80, 40);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+scene.add(sun);
+
+// ---------- ENVIRONMENT ----------
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(500, 500),
+  new THREE.MeshStandardMaterial({ color: 0x718f62 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.05;
+ground.receiveShadow = true;
+scene.add(ground);
+
+function box(w, h, d, color, x, y, z) {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ color, roughness: 0.85 })
+  );
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  return mesh;
+}
+
+// Roads
+box(16, 0.12, 300, 0x34383d, 0, 0.01, -40);
+box(300, 0.12, 12, 0x34383d, -22, 0.01, 0);
+
+// Road lane markings
+for (let z = -180; z < 120; z += 12) {
+  box(0.25, 0.04, 5, 0xe8e5d9, 0, 0.1, z);
+}
+
+// Simple fallback city
+function fallbackBuilding(x, z, w, d, h, color) {
+  const group = new THREE.Group();
+  const base = new THREE.Mesh(
+    new THREE.BoxGeometry(w, h, d),
+    new THREE.MeshStandardMaterial({ color })
+  );
+  base.position.y = h / 2;
+  base.castShadow = true;
+  group.add(base);
+
+  const windowMaterial = new THREE.MeshStandardMaterial({ color: 0x92b8cb });
+  for (let y = 2; y < h - 1; y += 3) {
+    for (let wx = -w / 2 + 1; wx < w / 2 - 0.5; wx += 2.5) {
+      const windowMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1, 1.2, 0.06),
+        windowMaterial
+      );
+      windowMesh.position.set(wx, y, d / 2 + 0.04);
+      group.add(windowMesh);
     }
   }
-  </script>
-</head>
-<body>
-  <script type="module" src="./src/main.js"></script>
-</body>
-</html>
+  group.position.set(x, 0, z);
+  scene.add(group);
+}
+
+for (let i = 0; i < 8; i++) {
+  fallbackBuilding(-26 - i * 10, -25 - i * 22, 8, 12, 20 + (i % 3) * 7, 0x89939c);
+  fallbackBuilding(26 + i * 10, -25 - i * 22, 8, 12, 18 + (i % 4) * 5, 0xb0a08c);
+}
+
+// ---------- ASSET LOADER ----------
+function loadGLB(filename) {
+  return new Promise((resolve, reject) => {
+    loader.load(
+      './src/' + filename,
+      gltf => resolve(gltf),
+      undefined,
+      err => reject(err)
+    );
+  });
+}
+
+// Returns a centered, floor-aligned model of requested height.
+async function loadFittedModel(filename, height) {
+  const gltf = await loadGLB(filename);
+  const original = gltf.scene;
+
+  original.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(original);
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+
+  if (!size.y || !Number.isFinite(size.y)) {
+    throw new Error('Invalid model size: ' + filename);
+  }
+
+  const scale = height / size.y;
+  original.scale.setScalar(scale);
+  original.updateMatrixWorld(true);
+
+  const wrapper = new THREE.Group();
+  original.position.set(
+    -center.x * scale,
+    -bounds.min.y * scale,
+    -center.z * scale
+  );
+  wrapper.add(original);
+
+  original.traverse(obj => {
+    if (obj.isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      if (obj.material) obj.material.side = THREE.DoubleSide;
+    }
+  });
+
+  return wrapper;
+}
+
+// ---------- TREES ----------
+function fallbackTree(x, z) {
+  const tree = new THREE.Group();
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.3, 3, 8),
+    new THREE.MeshStandardMaterial({ color: 0x67472c })
+  );
+  trunk.position.y = 1.5;
+  tree.add(trunk);
+
+  const crown = new THREE.Mesh(
+    new THREE.SphereGeometry(2, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0x397347 })
+  );
+  crown.position.y = 4;
+  crown.castShadow = true;
+  tree.add(crown);
+  tree.position.set(x, 0, z);
+  scene.add(tree);
+}
+
+async function placeTrees() {
+  try {
+    const template = await loadFittedModel('realistic_tree_models_for_games.glb', 6);
+    for (let i = 0; i < 12; i++) {
+      const left = template.clone(true);
+      left.position.set(-13, 0, -12 - i * 13);
+      scene.add(left);
+
+      const right = template.clone(true);
+      right.position.set(13, 0, -12 - i * 13);
+      scene.add(right);
+    }
+  } catch (e) {
+    console.warn('Tree model unavailable; using fallback trees', e);
+    for (let i = 0; i < 12; i++) {
+      fallbackTree(-13, -12 - i * 13);
+      fallbackTree(13, -12 - i * 13);
+    }
+  }
+}
+
+// ---------- PLAYER ----------
+const player = new THREE.Group();
+scene.add(player);
+player.position.set(3, 0, 5);
+
+let character = null;
+
+async function loadGirl() {
+  try {
+    character = await loadFittedModel('realistic_human_3d_model_ai-generated.glb', 1.7);
+    player.add(character);
+    hud.textContent = 'LIFEBOUND • World loaded';
+  } catch (e) {
+    console.error('Character model could not load', e);
+    hud.textContent = 'LIFEBOUND • Character failed to load';
+  }
+}
+
+// ---------- CITY / CAR / ROAD ASSETS ----------
+async function loadCity() {
+  try {
+    const building = await loadFittedModel('full_gameready_city_buildings_hongkong.glb', 38);
+    building.position.set(-24, 0, -55);
+    scene.add(building);
+  } catch (e) {
+    console.warn('City asset failed', e);
+  }
+}
+
+async function loadCar() {
+  try {
+    const car = await loadFittedModel('rigged_car_mustang_1965_with_engine_3d_model.glb', 2);
+    car.position.set(8, 0, -12);
+    scene.add(car);
+  } catch (e) {
+    console.warn('Car asset failed', e);
+  }
+}
+
+// Road asset intentionally not inserted into the scene yet,
+// because the file is named tunnel_road and its orientation is unknown.
+
+async function startLoading() {
+  const tasks = [loadCity(), placeTrees(), loadCar(), loadGirl()];
+  await Promise.allSettled(tasks);
+  if (hud.textContent.includes('Loading')) hud.textContent = 'LIFEBOUND • Ready';
+}
+
+startLoading();
+
+// ---------- MOBILE JOYSTICK ----------
+const joy = document.getElementById('joy');
+const knob = document.getElementById('knob');
+const look = document.getElementById('look');
+
+let mx = 0, mz = 0, joyPointer = null;
+let cameraAngle = 0, lookPointer = null, lastLookX = 0;
+
+joy.addEventListener('pointerdown', e => {
+  joyPointer = e.pointerId;
+  joy.setPointerCapture(e.pointerId);
+  moveJoystick(e);
+});
+
+joy.addEventListener('pointermove', e => {
+  if (e.pointerId === joyPointer) moveJoystick(e);
+});
+
+function moveJoystick(e) {
+  const r = joy.getBoundingClientRect();
+  let dx = e.clientX - (r.left + r.width / 2);
+  let dy = e.clientY - (r.top + r.height / 2);
+  const max = 38;
+  const len = Math.hypot(dx, dy);
+  if (len > max) {
+    dx *= max / len;
+    dy *= max / len;
+  }
+  knob.style.left = (35 + dx) + 'px';
+  knob.style.top = (35 + dy) + 'px';
+  mx = dx / max;
+  mz = dy / max;
+}
+
+function releaseJoy(e) {
+  if (e.pointerId !== joyPointer) return;
+  joyPointer = null;
+  mx = 0;
+  mz = 0;
+  knob.style.left = '35px';
+  knob.style.top = '35px';
+}
+joy.addEventListener('pointerup', releaseJoy);
+joy.addEventListener('pointercancel', releaseJoy);
+
+look.addEventListener('pointerdown', e => {
+  lookPointer = e.pointerId;
+  lastLookX = e.clientX;
+  look.setPointerCapture(e.pointerId);
+});
+
+look.addEventListener('pointermove', e => {
+  if (e.pointerId !== lookPointer) return;
+  cameraAngle -= (e.clientX - lastLookX) * 0.006;
+  lastLookX = e.clientX;
+});
+
+function releaseLook(e) {
+  if (e.pointerId === lookPointer) lookPointer = null;
+}
+look.addEventListener('pointerup', releaseLook);
+look.addEventListener('pointercancel', releaseLook);
+
+// ---------- CAMERA / MOVEMENT ----------
+const clock = new THREE.Clock();
+const direction = new THREE.Vector3();
+const forward = new THREE.Vector3();
+const side = new THREE.Vector3();
+
+function updateCamera() {
+  const distance = 7;
+  const target = new THREE.Vector3(
+    player.position.x + Math.sin(cameraAngle) * distance,
+    player.position.y + 4,
+    player.position.z + Math.cos(cameraAngle) * distance
+  );
+  camera.position.lerp(target, 0.12);
+  camera.lookAt(player.position.x, player.position.y + 1.1, player.position.z);
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  forward.set(-Math.sin(cameraAngle), 0, -Math.cos(cameraAngle));
+  side.set(Math.cos(cameraAngle), 0, -Math.sin(cameraAngle));
+
+  direction.set(0, 0, 0);
+  direction.addScaledVector(forward, -mz);
+  direction.addScaledVector(side, mx);
+
+  if (direction.lengthSq() > 0.001) {
+    direction.normalize();
+    player.position.addScaledVector(direction, 4 * dt);
+    player.rotation.y = Math.atan2(direction.x, direction.z);
+  }
+
+  updateCamera();
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+      
